@@ -1,0 +1,87 @@
+name: GovDataR 0.1.0 - R-devel multiplatform
+on:
+  push:
+    branches: [validation-r-devel-0.1.0]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: R-devel on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      _R_CHECK_CRAN_INCOMING_REMOTE_: "false"
+      _R_CHECK_FORCE_SUGGESTS_: "true"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 1e60553b804ee8a0b20b842da4fa3ae91017c495
+          persist-credentials: false
+      - name: Prepare diagnostic directory
+        shell: bash
+        run: |
+          mkdir -p validation-results
+          printf '%s\n' "Runner: ${{ matrix.os }}" "CI run: ${{ github.run_id }}" > validation-results/runner.txt
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: devel
+          http-user-agent: release
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-tinytex@v2
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::digest
+          cache: false
+      - name: Check exact published source tarball
+        shell: Rscript {0}
+        run: |
+          out <- normalizePath("validation-results", mustWork = TRUE, winslash = "/")
+          writeLines(c(capture.output(sessionInfo()), capture.output(Sys.info()),
+                       paste(names(Sys.which(c("pandoc","pdflatex","makeindex"))),
+                             Sys.which(c("pandoc","pdflatex","makeindex")))),
+                     file.path(out,"environment.txt"))
+          stopifnot(grepl("devel|unstable", paste(R.version$status,R.version.string), ignore.case=TRUE))
+          stopifnot(all(nzchar(Sys.which(c("pandoc","pdflatex","makeindex")))))
+          f <- file.path(out,"GovDataR_0.1.0.tar.gz")
+          download.file("https://github.com/cmartinezmatamala/GovDataR/releases/download/v0.1.0/GovDataR_0.1.0.tar.gz",
+                        f, mode="wb", method="libcurl", quiet=TRUE)
+          h <- digest::digest(file=f, algo="sha256", serialize=FALSE)
+          writeLines(h,file.path(out,"tarball-sha256.txt"))
+          stopifnot(identical(h,"4d2102c8c2b61e6860ca835cfbb45c792fac19d0d343a67e1cd893066bc3b299"))
+          stopifnot(file.info(f)$size==672763)
+          setwd(out)
+          r <- file.path(R.home("bin"),if(.Platform$OS.type=="windows") "R.exe" else "R")
+          args <- c("CMD","check","--as-cran",shQuote(f))
+          code <- system2(r,args,stdout="R_CMD_CHECK.txt",stderr="R_CMD_CHECK.txt",timeout=1500)
+          writeLines(as.character(code),"exit-code.txt")
+          log <- "GovDataR.Rcheck/00check.log"
+          stopifnot(file.exists(log))
+          lines <- readLines(log,warn=FALSE)
+          file.copy(log,"00check.log",overwrite=FALSE)
+          status <- grep("^Status:",lines,value=TRUE)
+          writeLines(c(paste("R:",R.version.string),paste("Status:",paste(status,collapse="; ")),
+                       "Remote CRAN incoming checks disabled; manual, tests and examples enabled."),"status.txt")
+          file.copy("GovDataR.Rcheck/00install.out","00install.out")
+          tests <- list.files("GovDataR.Rcheck/tests",pattern="[.]Rout([.]fail)?$",full.names=TRUE)
+          if(length(tests)) file.copy(tests,basename(tests))
+          cat(paste(tail(lines,12),collapse="\n"),"\n")
+          stopifnot(code==0L,identical(status,"Status: OK"),
+                    any(grepl("checking PDF version of manual ... OK",lines,fixed=TRUE)),
+                    any(grepl("checking tests ... OK",lines,fixed=TRUE)))
+      - name: Preserve diagnostic evidence even on check failure
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: GovDataR-R-devel-${{ matrix.os }}
+          path: |
+            validation-results/*.txt
+            validation-results/*.log
+            validation-results/*.out
+            validation-results/*.Rout*
+          if-no-files-found: warn
+          retention-days: 14
+
