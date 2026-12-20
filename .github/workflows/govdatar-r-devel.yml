@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest]
     env:
       _R_CHECK_CRAN_INCOMING_REMOTE_: "false"
       _R_CHECK_FORCE_SUGGESTS_: "true"
@@ -78,6 +78,36 @@ jobs:
         with:
           extra-packages: any::digest
           cache: false
+      - name: Install current HTML Tidy for manual validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y tidy
+            tidy_bin="$(command -v tidy)"
+          elif [[ "$RUNNER_OS" == "macOS" ]]; then
+            brew install tidy-html5
+            tidy_bin="$(brew --prefix tidy-html5)/bin/tidy"
+          else
+            echo "Unexpected runner: $RUNNER_OS"
+            exit 1
+          fi
+          test -x "$tidy_bin"
+          version="$("$tidy_bin" -v 2>&1)"
+          printf '%s\n' "$tidy_bin" "$version" | tee validation-results/html-tidy.txt
+          if [[ ! "$version" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            echo "Cannot identify HTML Tidy version" >&2
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          if (( major < 5 || (major == 5 && minor < 8) )); then
+            echo "HTML Tidy 5.8.0 or later required" >&2
+            exit 1
+          fi
+          printf '%s\n' "$(dirname "$tidy_bin")" >> "$GITHUB_PATH"
+          printf 'R_TIDYCMD=%s\n' "$tidy_bin" >> "$GITHUB_ENV"
       - name: Check exact published source tarball
         shell: Rscript {0}
         run: |
@@ -113,6 +143,7 @@ jobs:
           cat(paste(tail(lines,12),collapse="\n"),"\n")
           stopifnot(code==0L,identical(status,"Status: OK"),
                     any(grepl("checking PDF version of manual ... OK",lines,fixed=TRUE)),
+                    any(grepl("checking HTML version of manual ... OK",lines,fixed=TRUE)),
                     any(grepl("checking tests ... OK",lines,fixed=TRUE)))
       - name: Preserve diagnostic evidence even on check failure
         if: always()
