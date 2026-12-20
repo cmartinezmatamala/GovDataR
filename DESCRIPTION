@@ -1,0 +1,13 @@
+Package: GovDataR
+Type: Package
+Title: Public Sector Data Integration and Validation
+Version: 0.1.0
+Authors@R: person("Carlos", "Martínez Matamala", email = "c.martinez.matamala@gmail.com", role = c("aut", "cre"))
+Description: Provides bounded retrieval, structural validation,
+    reference-scoped territorial and temporal harmonization, rule-based
+    quality auditing, public sector data integration and provenance metadata.
+    No third-party data are bundled.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports: curl, jsonlite, tools, utils

@@ -1,0 +1,44 @@
+library(GovDataR)
+err<-function(x) inherits(try(force(x),silent=TRUE),"try-error")
+ref<-data.frame(codigo_comuna=c("01101","01107","02101","02102"),
+  comuna=c("Alpha","Beta","Gamma","Delta"),codigo_region=c("01","01","02","02"),
+  en_bcn=c(TRUE,TRUE,TRUE,FALSE))
+d<-data.frame(EstablecimientoCodigo=c("1","2","3"),ComunaCodigo=c("01101",NA,"bad"),
+             ComunaGlosa=c("Alpha","BETA","gamma"),RegionCodigo=c("01","1","02"))
+strict<-gov_harmonize_deis(d,ref,"synthetic","strict")
+h<-gov_harmonize_deis(d,ref,"synthetic","homologate")
+x<-gov_harmonize_deis(d,ref,"synthetic","exploratory")
+stopifnot(is.null(strict$data),strict$status=="ALERT_SOURCE_QUALITY",
+  h$status=="DERIVED_COMPLETE_WITHIN_REFERENCE",h$audit$corrected_rows==2L,
+  h$audit$original_valid==1L,!h$audit$original_strict_approved,
+  sum(h$data$n_unidades_deis)==3L,x$audit$establishments_counted==1L,
+  identical(d$ComunaCodigo,c("01101",NA_character_,"bad")),
+  !grepl("Alpha",gov_audit_json(h),fixed=TRUE),
+  identical(gov_harmonize_period(c(2022,2023),"year"),c("2022","2023")),
+  identical(gov_harmonize_period(c("202601","2026-02","2026-13","2026-01-01"),"month"),
+            c("2026-01","2026-02",NA_character_,NA_character_)))
+amb<-ref;amb$comuna[2]<-"Alpha"
+missing<-data.frame(codigo_comuna=NA_character_,comuna="Alpha",codigo_region="01")
+stopifnot(gov_harmonize_cut(missing,amb,"synthetic",mode="homologate")$row_audit$status=="AMBIGUOUS_NAME_REGION",
+  gov_harmonize_cut(transform(missing,codigo_region=NA_character_),ref,"synthetic",mode="homologate")$row_audit$status=="REGION_MISSING_OR_INVALID",
+  gov_harmonize_cut(transform(missing,codigo_comuna="02101"),ref,"synthetic",mode="homologate")$row_audit$status=="REGION_CONFLICT_NO_REPAIR",
+  gov_harmonize_cut(transform(missing,codigo_comuna="01999"),ref,"synthetic",mode="homologate")$row_audit$status=="CODE_NOT_IN_REFERENCE",
+  is.null(gov_harmonize_deis(transform(d,EstablecimientoCodigo=c("1","1","3")),ref,"synthetic","homologate")$data),
+  err(gov_harmonize_cut(missing,rbind(ref,ref[1,]),"synthetic",mode="homologate")),
+  err(gov_fetch_deis(ref,"synthetic",paste(rep("0",32),collapse=""))))
+r<-data.frame(period="2026-09",codigo_comuna=c("01101","01107"),total_rsh=c(100,20))
+z<-gov_integrate_chile(r,h$data,ref,"synthetic","2026-09","2026-12-15")
+stopifnot(nrow(z$data)==4L,z$audit$matched_communes==2L,z$audit$both_absent==1L,
+  is.na(z$data$total_rsh[z$data$codigo_comuna=="02101"]),
+  is.na(z$data$n_unidades_deis[z$data$codigo_comuna=="02102"]),
+  err(gov_integrate_chile(rbind(r,r[1,]),h$data,ref,"synthetic","2026-09","2026-12-15")),
+  err(gov_integrate_chile(r,h$data,ref,"synthetic","2026-10","2026-12-15")))
+w<-data.frame(country_iso3="AAA",year=c(2022,2023),indicator="SP.POP.TOTL",unit="persons",value=c(10,100000000))
+e<-data.frame(geo="ZZ",year=2023,freq="A",unit="PC_GDP",sector="S13",na_item="TE",value=42,flag="p")
+map<-data.frame(geo="ZZ",country_iso3="AAA")
+j<-gov_integrate_international(w,e,map)
+stopifnot(nrow(j$data)==2L,j$audit$matched==1L,
+  is.na(j$data$expenditure_pct_gdp[j$data$year=="2022"]),
+  err(gov_integrate_international(w,transform(e,unit="EUR"),map)),
+  err(gov_integrate_international(w,e,transform(map,geo="YY"))))
+cat("GOVDATAR_STAGE05_SYNTHETIC_OK\n")

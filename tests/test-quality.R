@@ -1,0 +1,50 @@
+library(GovDataR)
+expect_error <- function(expr) inherits(try(force(expr), silent=TRUE),"try-error")
+d<-data.frame(id=c("SYNTHETIC_SECRET","B","B",""),value=c(10,NA_real_,Inf,-1),
+              present=c(TRUE,FALSE,FALSE,TRUE),copy=c(10,NA_real_,Inf,-1))
+ref<-data.frame(id=c("SYNTHETIC_SECRET","B","C"))
+r<-list(gov_quality_rule("cols","required",c("id","value")),
+        gov_quality_rule("key","unique_key","id"),
+        gov_quality_rule("complete","complete","value",severity="warning"),
+        gov_quality_rule("type","type","value",expected_type="numeric"),
+        gov_quality_rule("range","range","value",lower=0,allow_missing=TRUE),
+        gov_quality_rule("allowed","allowed","id",allowed=c("SYNTHETIC_SECRET","B")),
+        gov_quality_rule("ref","reference_key","id",reference=ref,reference_id="ref1"),
+        gov_quality_rule("coverage","reference_coverage","id",reference=ref,reference_id="ref1",threshold=2/3),
+        gov_quality_rule("flag","presence_flag",c("value","present")),
+        gov_quality_rule("equal","equal_columns",c("value","copy"),allow_missing=TRUE))
+a<-gov_quality_audit(d,r,"Synthetic")
+v<-a$checks;row<-function(id) v[v$rule_id==id,,drop=FALSE]
+stopifnot(a$audit$status=="NOT_APPROVED",!a$audit$source_certified,
+          row("key")$passed==1,row("complete")$passed==2,
+          row("range")$passed==1,row("range")$denominator==3,
+          row("coverage")$passed==2,row("coverage")$denominator==3,
+          row("coverage")$status=="PASS",row("ref")$passed==3,
+          row("flag")$status=="PASS",row("equal")$passed==2,
+          identical(a$nonpassing_indices$key,2:4),
+          !grepl("SYNTHETIC_SECRET",gov_audit_json(a),fixed=TRUE),
+          !grepl("nonpassing_indices",gov_audit_json(a),fixed=TRUE))
+b<-gov_quality_audit(data.frame(id=c("A","B"),v=c(1,NA_real_)),
+ list(gov_quality_rule("key","unique_key","id"),
+ gov_quality_rule("v","complete","v",severity="warning")),"Synthetic")
+stopifnot(b$audit$status=="APPROVED_WITH_WARNINGS",
+ gov_quality_audit(d[0,],r[2],"Empty")$checks$status=="NOT_EVALUATED",
+ gov_quality_audit(d,r[3],"Advisory")$audit$status=="NO_BLOCKING_RULES",
+ gov_quality_audit(d,list(gov_quality_rule("x","range","id",lower=0)),"Type")$checks$status=="NOT_EVALUATED",
+ gov_quality_audit(d,list(gov_quality_rule("x","required","absent")),"Missing")$checks$status=="FAIL",
+ expect_error(gov_quality_rule("x","range","value",lower=2,upper=1)),
+ expect_error(gov_quality_audit(d,list(r[[1]],r[[1]]),"Duplicate rules")),
+ expect_error(gov_quality_rule("x","reference_key","id",reference=d,reference_id="bad")))
+x<-data.frame(value=c(NA_real_,NaN,1))
+ax<-gov_quality_audit(x,list(gov_quality_rule("values","allowed","value",allowed=1,allow_missing=TRUE)),"Nonfinite")
+stopifnot(ax$checks$denominator==2,ax$checks$passed==1)
+h<-structure(list(data=data.frame(id="A"),status="DERIVED",
+                  audit=list(original_strict_approved=FALSE)),class="gov_harmonization")
+ah<-gov_quality_audit(h,list(gov_quality_rule("key","unique_key","id")),"Derived")
+stopifnot(ah$audit$approved_in_scope,!ah$audit$original_strict_approved,!ah$audit$source_certified)
+dir<-tempfile();m<-gov_quality_export(a,dir,"fixture")
+stopifnot(nrow(m)==4,all(file.exists(m$path)),identical(m$md5,unname(as.character(tools::md5sum(m$path)))),
+  expect_error(gov_quality_export(a,dir,"fixture")),
+  !any(vapply(m$path,function(p)any(grepl("SYNTHETIC_SECRET",readLines(p),fixed=TRUE)),logical(1))))
+unlink(dir,recursive=TRUE)
+cat("GOVDATAR_STAGE06_QUALITY_TESTS_OK\n")
