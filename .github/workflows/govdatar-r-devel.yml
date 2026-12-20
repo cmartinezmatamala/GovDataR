@@ -36,6 +36,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
           $log = 'validation-results/tinytex-setup.txt'
           $tools = @('pandoc', 'pdflatex', 'makeindex')
           try {
@@ -46,12 +47,24 @@ jobs:
             } else {
               Join-Path $bin 'tlmgr'
             }
-            if (-not (Get-Command makeindex -ErrorAction SilentlyContinue)) {
-              if (-not (Test-Path -LiteralPath $manager)) {
-                throw "TinyTeX manager not found: $manager"
-              }
-              & $manager install makeindex 2>&1 | Tee-Object -FilePath $log
-              if ($LASTEXITCODE -ne 0) { throw "tlmgr install failed: $LASTEXITCODE" }
+            if (-not (Test-Path -LiteralPath $manager)) {
+              throw "TinyTeX manager not found: $manager"
+            }
+            # TeX Live requires updating its manager before package installation.
+            & $manager update --self 2>&1 | Tee-Object -FilePath $log
+            $updateStatus = $LASTEXITCODE
+            if ($updateStatus -ne 0) { throw "tlmgr update --self failed: $updateStatus" }
+            # Include documented R PDF manual font/style dependencies.
+            & $manager install makeindex psnfss collection-fontsrecommended inconsolata amsfonts hyperref url 2>&1 | Tee-Object -FilePath $log -Append
+            $installStatus = $LASTEXITCODE
+            if ($installStatus -ne 0) { throw "tlmgr install failed: $installStatus" }
+            # Some Windows wrappers do not propagate the underlying Perl exit code.
+            $failure = Select-String -Path $log -Pattern 'tlmgr itself needs to be updated|Terminating; please see warning above'
+            if ($failure) { throw "TeX Live reported an infrastructure failure; inspect tinytex-setup.txt" }
+            foreach ($style in @('times.sty','helvet.sty','zi4.sty','amsfonts.sty','hyperref.sty','url.sty')) {
+              $location = & kpsewhich $style
+              if ($LASTEXITCODE -ne 0 -or -not $location) { throw "Required TeX style missing: $style" }
+              "$style $location" | Tee-Object -FilePath $log -Append
             }
             foreach ($tool in $tools) {
               $found = Get-Command $tool -ErrorAction Stop
