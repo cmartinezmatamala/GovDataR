@@ -32,6 +32,35 @@ jobs:
           http-user-agent: release
       - uses: r-lib/actions/setup-pandoc@v2
       - uses: r-lib/actions/setup-tinytex@v2
+      - name: Complete TinyTeX toolchain for PDF manual
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = 'validation-results/tinytex-setup.txt'
+          $tools = @('pandoc', 'pdflatex', 'makeindex')
+          try {
+            $latex = Get-Command pdflatex -ErrorAction Stop
+            $bin = Split-Path -Parent $latex.Source
+            $manager = if ($env:RUNNER_OS -eq 'Windows') {
+              Join-Path $bin 'tlmgr.bat'
+            } else {
+              Join-Path $bin 'tlmgr'
+            }
+            if (-not (Get-Command makeindex -ErrorAction SilentlyContinue)) {
+              if (-not (Test-Path -LiteralPath $manager)) {
+                throw "TinyTeX manager not found: $manager"
+              }
+              & $manager install makeindex 2>&1 | Tee-Object -FilePath $log
+              if ($LASTEXITCODE -ne 0) { throw "tlmgr install failed: $LASTEXITCODE" }
+            }
+            foreach ($tool in $tools) {
+              $found = Get-Command $tool -ErrorAction Stop
+              "$tool $($found.Source)" | Tee-Object -FilePath $log -Append
+            }
+          } catch {
+            "$_" | Tee-Object -FilePath $log -Append
+            throw
+          }
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::digest
@@ -84,4 +113,3 @@ jobs:
             validation-results/*.Rout*
           if-no-files-found: warn
           retention-days: 14
-
