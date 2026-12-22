@@ -87,3 +87,9 @@ and file hashes without copying input observations or failing row indices.
 The audit does not independently certify a provider, semantic truth,
 redistribution rights or future data quality. Use nonsensitive names and
 scope labels. DEIS's original-source alert remains in force.
+
+<!-- CMM-SWH-v0.1.0 -->
+## Software Heritage
+[![Software Heritage](https://archive.softwareheritage.org/badge/swh:1:rev:1e60553b804ee8a0b20b842da4fa3ae91017c495/)](https://archive.softwareheritage.org/swh:1:rev:1e60553b804ee8a0b20b842da4fa3ae91017c495)
+Preserved source revision: version 0.1.0.
+<!-- /CMM-SWH-v0.1.0 -->
